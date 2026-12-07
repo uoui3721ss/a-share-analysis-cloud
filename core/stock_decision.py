@@ -30,7 +30,7 @@ class StockDecision:
         self.model = llm.get("model", "deepseek-v4-pro")
         self.temperature = float(llm.get("temperature", 0.2))
         self.timeout = int(llm.get("timeout_sec", 90))
-        api_key = os.getenv(llm.get("api_key_env", "DEEPSEEK_API_KEY"), "")
+        api_key = llm.get("api_key") or os.getenv(llm.get("api_key_env", "DEEPSEEK_API_KEY"), "")
         self.client = OpenAI(api_key=api_key,
                              base_url=llm.get("base_url", "https://api.deepseek.com"),
                              timeout=self.timeout)

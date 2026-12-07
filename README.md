@@ -46,6 +46,17 @@ python main.py entry            # 次日开盘后15分钟跑
 45 9 * * 1-5 cd /opt/astock-ai && ./.venv/bin/python main.py entry >> logs/cron.log 2>&1
 ```
 
+## 容器化部署 (Docker)
+```bash
+docker compose build
+docker compose run --rm astock python main.py preselect   # 收盘扫描
+docker compose run --rm astock python main.py entry       # 开盘择时
+docker compose run --rm astock python main.py monitor     # 盘中监控
+```
+- **数据持久化**：`./logs`、`./data`、`./configs` 通过 volume 挂载，重建容器不丢数据
+- **配置**：宿主提供 `configs/config.yaml`（含密钥），挂载进容器
+- **定时任务**：见 `scripts/crontab-docker.example`（宿主 cron 触发 `docker compose run`）
+
 ## 风险提示
 - 本系统输出为分析参考，非投资建议，不荐股、不承诺收益
 - A股 T+1、涨跌停、政策影响大，实盘风险自负

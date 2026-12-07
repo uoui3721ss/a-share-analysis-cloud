@@ -1,5 +1,6 @@
 """全市场逐只K线打分 + 技术分计算。"""
 import logging
+import os
 import time
 import pandas as pd
 
@@ -94,6 +95,7 @@ def full_market_scan(data, delay: float = 0.3, limit: int = None,
     if len(res):
         res = res.sort_values("score", ascending=False).reset_index(drop=True)
     if save_path:
+        os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
         res.to_json(save_path, orient="records", force_ascii=False, indent=2)
     log.info("全市场打分完成: 成功 %d / 失败 %d / 共 %d, 耗时 %.0fs",
              len(res), len(failed), total, time.time() - t0)

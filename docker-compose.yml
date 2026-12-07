@@ -1,0 +1,19 @@
+# 用法:
+#   docker compose build
+#   docker compose run --rm astock python main.py preselect   # 收盘后扫描
+#   docker compose run --rm astock python main.py entry       # 开盘后择时
+#   docker compose run --rm astock python main.py monitor     # 盘中监控
+# 说明: 容器用完即弃, logs/data/configs 通过 volume 挂载持久化, 重建容器不丢数据
+
+services:
+  astock:
+    build: .
+    image: astock-ai:latest
+    container_name: astock
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./logs:/app/logs         # 日志/结果持久化
+      - ./data:/app/data         # watchlist 持久化(热加载)
+      - ./configs:/app/configs   # 配置文件(含密钥,宿主机提供)
+    restart: "no"

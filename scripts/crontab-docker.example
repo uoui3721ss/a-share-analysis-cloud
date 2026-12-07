@@ -1,0 +1,10 @@
+# 容器化版定时任务（宿主 cron 触发 docker compose run）
+# 前提: 在 /opt/astock-ai 目录、已执行 docker compose build
+# 特点: 每次跑新容器用完即弃, logs/data 靠 volume 挂载持久化
+
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
+
+45 9 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py entry >> logs/cron.log 2>&1
+30 15 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py preselect >> logs/cron.log 2>&1
+*/2 9-11,13-14 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py monitor >> logs/cron.log 2>&1
