@@ -30,6 +30,13 @@ notify:
   pushplus_token: ""
   wecom_webhook: ""
 
+watchlist_file: "data/watchlist.json"
+
+monitor:
+  pct_jump: 2.0      # 单轮涨跌幅突变阈值(%)
+  vol_jump: 2.0      # 单轮成交额突增倍数
+  limit_pct: 9.8     # 涨跌停判定
+
 logging:
   dir: "logs"
   scan_result: "logs/scan_result.json"

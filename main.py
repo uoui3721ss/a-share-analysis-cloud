@@ -93,6 +93,35 @@ def do_entry(cfg, notifier):
     log.info("开盘择时完成: %d 只入场", len(entries))
 
 
+def do_watch(cfg, args):
+    from core import watchlist
+    path = cfg.get("watchlist_file", "data/watchlist.json")
+    sub = args[1] if len(args) > 1 else "list"
+    if sub == "add" and len(args) > 2:
+        watchlist.add_watch(args[2], path)
+        print("已加自选:", args[2])
+    elif sub == "buy" and len(args) > 4:
+        watchlist.add_holding(args[2], "", int(args[3]), float(args[4]), path)
+        print("已记持仓:", args[2], args[3], "股 @", args[4])
+    elif sub == "remove" and len(args) > 2:
+        watchlist.remove_watch(args[2], path)
+        print("已移除自选:", args[2])
+    elif sub == "sell" and len(args) > 2:
+        watchlist.remove_holding(args[2], path)
+        print("已清持仓:", args[2])
+    else:
+        d = watchlist.load(path)
+        print("自选:", d["watch"])
+        print("持仓:", d["holdings"])
+
+
+def do_monitor(cfg, notifier):
+    from core.intraday_monitor import monitor_once
+    data = AStockData()
+    rules = cfg.get("monitor", {})
+    monitor_once(data, notifier, cfg.get("watchlist_file", "data/watchlist.json"), rules)
+
+
 def main():
     cfg = load_config()
     notifier = Notifier(cfg)
@@ -105,8 +134,12 @@ def main():
         do_preselect(cfg, notifier, limit=limit)
     elif mode == "entry":
         do_entry(cfg, notifier)
+    elif mode == "watch":
+        do_watch(cfg, args)
+    elif mode == "monitor":
+        do_monitor(cfg, notifier)
     else:
-        print("用法: python main.py [preselect|entry] [--limit N]")
+        print("用法: python main.py [preselect|entry|watch|monitor] [--limit N]")
 
 
 if __name__ == "__main__":
