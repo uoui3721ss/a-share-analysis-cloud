@@ -1,0 +1,36 @@
+# ===== A股 AI 选股系统配置 =====
+capital: 300000            # 总资金（元）
+top_candidates: 30         # 全市场初筛 Top N
+llm_picks: 5               # LLM 精选 N 只
+entry_picks: 2             # 开盘择时最终 N 只
+max_position_pct: 0.2      # 单只最大仓位占比（30万*0.2=6万）
+kline_days: 250            # 分析用日线交易日数
+scan_delay: 0.3            # 扫描每只间隔(秒)，防限流
+
+llm:
+  base_url: "https://api.deepseek.com"
+  model: "deepseek-v4-pro"
+  api_key_env: DEEPSEEK_API_KEY
+  temperature: 0.2
+  timeout_sec: 90
+
+news:
+  enabled: true
+  max_items: 10
+  cache_sec: 600
+  rss:
+    - "https://www.federalreserve.gov/feeds/press_all.xml"
+    - "https://www.cnbc.com/id/20910258/device/rss/rss.html"
+    - "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
+    - "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+
+notify:
+  channel: "serverchan"
+  serverchan_key: "SCT493088Tu9eckZ3vQnL386pF6j5vRAhO"
+  pushplus_token: ""
+  wecom_webhook: ""
+
+logging:
+  dir: "logs"
+  scan_result: "logs/scan_result.json"
+  picks_file: "logs/picks.json"
