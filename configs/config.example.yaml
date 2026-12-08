@@ -41,3 +41,4 @@ logging:
   dir: "logs"
   scan_result: "logs/scan_result.json"
   picks_file: "logs/picks.json"
+  entry_file: "logs/entry.json"

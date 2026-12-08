@@ -83,15 +83,24 @@ class AStockData:
         return None
 
     def minute(self, code, period: str = "5"):
+        """分钟K线，多源容错（东财 -> 新浪），统一中文列。"""
+        full = to_full(code)
         pure = normalize_code(code)
-        try:
-            df = ak.stock_zh_a_hist_min_em(symbol=pure, period=period, adjust="qfq")
-        except Exception as e:
-            log.warning("minute %s failed: %s", code, str(e)[:60])
-            return None
-        if df is None or len(df) == 0:
-            return None
-        return df
+        for src in ("em", "sina"):
+            try:
+                if src == "em":
+                    df = ak.stock_zh_a_hist_min_em(symbol=pure, period=period, adjust="qfq")
+                else:
+                    df = ak.stock_zh_a_hist_min_sina(symbol=full, period=period)
+                if df is None or len(df) == 0:
+                    continue
+                ren = {"open": "开盘", "close": "收盘", "high": "最高",
+                       "low": "最低", "volume": "成交量", "date": "时间", "day": "时间"}
+                return df.rename(columns=ren)
+            except Exception as e:
+                log.warning("minute %s src=%s failed: %s", code, src, str(e)[:50])
+                continue
+        return None
 
     def stock_news(self, code, limit: int = 5) -> pd.DataFrame:
         try:

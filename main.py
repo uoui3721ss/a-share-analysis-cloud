@@ -82,6 +82,10 @@ def do_entry(cfg, notifier):
         notifier.send("A股开盘", "盘前无精选")
         return
     entries = plan_entries(picks, data, cfg)
+    entry_path = (cfg.get("logging", {}) or {}).get("entry_file", "logs/entry.json")
+    os.makedirs(os.path.dirname(entry_path) or ".", exist_ok=True)
+    with open(entry_path, "w", encoding="utf-8") as f:
+        json.dump({"ts": time.time(), "picks": picks, "entries": entries}, f, ensure_ascii=False, indent=2)
     if not entries:
         notifier.send("A股开盘", "开盘15分钟内无符合入场条件的票")
         return

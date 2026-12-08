@@ -21,13 +21,23 @@ def plan_entries(picks: list, data, config: dict) -> list:
         if mdf is None or len(mdf) < 1:
             continue
         try:
-            price = float(mdf["收盘"].iloc[-1])
-            open_px = float(mdf["开盘"].iloc[0])
+            import pandas as pd
+            tcol = "时间" if "时间" in mdf.columns else mdf.columns[0]
+            m2 = mdf.copy()
+            m2[tcol] = pd.to_datetime(m2[tcol], errors="coerce")
+            latest_date = m2[tcol].dt.date.max()
+            today_df = m2[m2[tcol].dt.date == latest_date].reset_index(drop=True)
+            if len(today_df) < 1:
+                continue
+            first3 = today_df.head(3)
+            open_px = float(first3.iloc[0]["开盘"])
+            close15 = float(first3.iloc[-1]["收盘"])
         except Exception:
             continue
-        if price <= 0 or open_px <= 0:
+        if open_px <= 0:
             continue
-        pct15 = price / open_px - 1
+        price = close15
+        pct15 = close15 / open_px - 1
         # 简单择时：开盘15分钟跌幅不超 4%（没大幅低开破位）才考虑
         if pct15 < -0.04:
             log.info("%s %s 开盘15分钟跌 %.1f%%，放弃", code, p.get("name"), pct15 * 100)
@@ -37,11 +47,14 @@ def plan_entries(picks: list, data, config: dict) -> list:
         shares = int(amount / price // 100 * 100)  # 整百股
         if shares < 100:
             continue
+        conf = float(p.get("confidence") or 0)
+        hold_days = "5-10" if conf >= 0.8 else ("3-7" if conf >= 0.6 else "2-5")
         results.append({
             "code": code, "name": p.get("name", ""),
             "entry": round(price, 2), "shares": shares,
             "amount": round(shares * price, 2),
             "pct15": round(pct15 * 100, 2),
+            "hold_days": hold_days,
             "confidence": p.get("confidence"),
             "reason": p.get("reason", ""),
         })
