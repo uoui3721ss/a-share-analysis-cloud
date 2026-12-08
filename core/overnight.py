@@ -128,55 +128,79 @@ def pick_overnight(cfg, notifier, data=None, today=None):
                 log.warning("个股新闻获取失败 %s: %s", c["code"], str(exc)[:80])
                 news_map[c["code"]] = []
 
-        client, llm = _client(cfg)
-        payload = {"as_of": today + " 14:50 Asia/Shanghai", "candidates": candidates,
-                   "stock_news": news_map,
-                   "macro_news": [x.get("title", "") for x in macro if x.get("type") != "us_market"],
-                   "us_market": us_market}
-        response = client.chat.completions.create(
-            model=llm.get("model", "deepseek-v4-pro"),
-            temperature=float(llm.get("temperature", 0.2)),
-            response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": OVERNIGHT_PROMPT},
-                      {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-        )
-        parsed = json.loads(response.choices[0].message.content or "{}")
-        by_code = {_pure_code(x.get("code", "")): x for x in parsed.get("analyses", [])}
+        by_code, llm_error = {}, ""
+        try:
+            client, llm = _client(cfg)
+            payload = {"as_of": today + " 尾盘 Asia/Shanghai", "candidates": candidates,
+                       "stock_news": news_map,
+                       "macro_news": [x.get("title", "") for x in macro if x.get("type") != "us_market"],
+                       "us_market": us_market}
+            response = client.chat.completions.create(
+                model=llm.get("model", "deepseek-v4-pro"),
+                temperature=float(llm.get("temperature", 0.2)),
+                response_format={"type": "json_object"},
+                messages=[{"role": "system", "content": OVERNIGHT_PROMPT},
+                          {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            )
+            parsed = json.loads(response.choices[0].message.content or "{}")
+            by_code = {_pure_code(x.get("code", "")): x for x in parsed.get("analyses", [])}
+        except Exception as exc:
+            llm_error = str(exc)[:200]
+            log.warning("LLM 评分失败，改用技术分兜底: %s", llm_error)
         if not by_code:
-            raise RuntimeError("LLM 未返回有效候选评分")
+            llm_error = llm_error or "LLM 未返回有效候选评分"
+            log.warning("使用技术分兜底出票：%s", llm_error)
 
+        capital = float(cfg.get("capital", 300000))
+        max_pct = float(cfg.get("max_position_pct", 0.2))
         scored = []
         for c in candidates:
             analysis = by_code.get(c["code"])
-            if not analysis:
+            if by_code and not analysis:
                 continue
-            news_score = max(0.0, min(100.0, _numeric(analysis.get("overnight_score"))))
-            composite = tech_weight * c["technical_score"] + news_weight * news_score
-            scored.append({**c, "news_score": round(news_score, 2),
+            price = c["price_1450"]
+            if analysis:
+                news_score = max(0.0, min(100.0, _numeric(analysis.get("overnight_score"))))
+                composite = tech_weight * c["technical_score"] + news_weight * news_score
+                reason = str(analysis.get("reason", ""))[:500]
+                risk = str(analysis.get("risk", ""))[:300]
+            else:
+                news_score = None
+                composite = c["technical_score"]
+                reason = "新闻评分不可用，按技术分排序（LLM 未返回结果）"
+                risk = "新闻/情绪未参与评分，仅技术面参考"
+            shares = int(capital * max_pct / price // 100 * 100) if price > 0 else 0
+            scored.append({**c, "news_score": None if news_score is None else round(news_score, 2),
                            "composite_score": round(composite, 2),
-                           "reason": str(analysis.get("reason", ""))[:500],
-                           "risk": str(analysis.get("risk", ""))[:300],
+                           "shares": shares, "amount": round(shares * price, 2),
+                           "reason": reason, "risk": risk,
                            "news": news_map.get(c["code"], [])})
         scored.sort(key=lambda x: x["composite_score"], reverse=True)
         picks = scored[:pick_count]
         if not picks:
-            raise RuntimeError("候选缺少有效的 LLM 评分")
+            raise RuntimeError("候选缺少有效评分")
 
         os.makedirs(result_dir, exist_ok=True)
         record = {"date": today, "generated_at": datetime.now().astimezone().isoformat(),
                   "strategy": "paper_overnight_sell_next_open", "source_scan": scan_path,
-                  "us_market": us_market,
+                  "us_market": us_market, "llm_fallback": bool(llm_error),
+                  "llm_error": llm_error or None,
                   "score_weights": {"technical": tech_weight, "news": news_weight},
                   "candidates_considered": len(candidates), "picks": picks}
         path = os.path.join(result_dir, today + ".json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(record, f, ensure_ascii=False, indent=2)
-        lines = ["【尾盘隔夜模拟推荐】仅供分析，不会自动交易；参考14:50价，计划次日开盘评估/退出。"]
+        lines = ["【A股尾盘隔夜推荐 %s】仅供分析，不自动下单；尾盘买入、次日开盘卖出。" % datetime.now().strftime("%H:%M")]
+        if llm_error:
+            lines.append("⚠ 新闻评分不可用，本次按技术分兜底出票")
         lines.append(us_market.get("summary", "美股行情缺失"))
         for i, p in enumerate(picks, 1):
-            lines.append("%d. %s %s | 参考价 %.3f | 综合 %.1f (技术 %.1f/新闻 %.1f)\n   理由：%s\n   风险：%s" %
-                         (i, p["code"], p["name"], p["price_1450"], p["composite_score"],
-                          p["technical_score"], p["news_score"], p["reason"], p["risk"]))
+            news_txt = "技术 %.0f" % p["technical_score"] if p["news_score"] is None else \
+                "技术 %.0f/新闻 %.0f" % (p["technical_score"], p["news_score"])
+            lines.append("%d. %s %s\n   现价 %.2f 买入 %d 股（约 %.0f 元）\n   评分 %.1f（%s）\n   理由：%s\n   风险：%s" %
+                         (i, p["code"], p["name"], p["price_1450"], p["shares"], p["amount"],
+                          p["composite_score"], news_txt, p["reason"], p["risk"]))
+        lines.append("下单窗口：收盘集合竞价前（14:57 前）需完成委托")
         content = "\n".join(lines)
         notifier.send("A股尾盘隔夜推荐 " + today, content)
         log.info("隔夜推荐完成: %d只，保存 %s", len(picks), path)

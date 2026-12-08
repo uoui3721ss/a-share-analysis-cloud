@@ -46,12 +46,12 @@ python main.py entry            # 次日开盘后15分钟跑
 45 9 * * 1-5 cd /opt/astock-ai && ./.venv/bin/python main.py entry >> logs/cron.log 2>&1
 # 交易日 10:00 复盘前一交易日尾盘隔夜推荐
 10 10 * * 1-5 cd /opt/astock-ai && ./.venv/bin/python main.py overnight-review >> logs/cron.log 2>&1
-# 交易日 14:50 生成两只尾盘隔夜模拟推荐
-50 14 * * 1-5 cd /opt/astock-ai && ./.venv/bin/python main.py overnight-pick >> logs/cron.log 2>&1
+# 交易日 14:40 生成两只尾盘隔夜模拟推荐（约3分钟出结果，留足14:57前下单时间）
+40 14 * * 1-5 cd /opt/astock-ai && ./.venv/bin/python main.py overnight-pick >> logs/cron.log 2>&1
 ```
 
 ## 尾盘隔夜模拟策略
-- 14:50 从最近一次全市场技术扫描结果中取候选，结合当日行情、宏观/个股新闻及美股指数表现，按技术分与新闻/隔夜风险分加权推荐2只。
+- 14:40 从最近一次全市场技术扫描结果中取候选（LLM 不可用时按技术分兜底出票，不空手），结合当日行情、宏观/个股新闻及美股指数表现，按技术分与新闻/隔夜风险分加权推荐2只。
 - 下一交易日10:00以当天首根5分钟K线开盘价作为开盘退出估算价，写入收益、胜率与复盘结论。
 - 结果保存在 `logs/overnight_picks/YYYY-MM-DD.json` 和对应的 `_review.json`。
 - 只做纸面评估，不会自动下单；收益未扣佣金、印花税和滑点。美股数据不可用时会明确标记，不会伪造为中性信号。
