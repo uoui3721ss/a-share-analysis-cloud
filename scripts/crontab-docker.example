@@ -7,6 +7,6 @@ PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin
 
 45 9 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py entry >> logs/cron.log 2>&1
 10 10 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py overnight-review >> logs/cron.log 2>&1
-40 14 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py overnight-pick >> logs/cron.log 2>&1
+50 14 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py overnight-pick >> logs/cron.log 2>&1
 30 15 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py preselect >> logs/cron.log 2>&1
 */2 9-11,13-14 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py monitor >> logs/cron.log 2>&1

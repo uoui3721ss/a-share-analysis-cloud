@@ -190,7 +190,7 @@ def pick_overnight(cfg, notifier, data=None, today=None):
         path = os.path.join(result_dir, today + ".json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(record, f, ensure_ascii=False, indent=2)
-        lines = ["【A股尾盘隔夜推荐 %s】仅供分析，不自动下单；尾盘买入、次日开盘卖出。" % datetime.now().strftime("%H:%M")]
+        lines = ["【A股尾盘隔夜推荐 %s】当日收盘价参考，次日开盘卖出评估；仅供分析，不自动下单。" % datetime.now().strftime("%H:%M")]
         if llm_error:
             lines.append("⚠ 新闻评分不可用，本次按技术分兜底出票")
         lines.append(us_market.get("summary", "美股行情缺失"))
@@ -200,7 +200,6 @@ def pick_overnight(cfg, notifier, data=None, today=None):
             lines.append("%d. %s %s\n   现价 %.2f 买入 %d 股（约 %.0f 元）\n   评分 %.1f（%s）\n   理由：%s\n   风险：%s" %
                          (i, p["code"], p["name"], p["price_1450"], p["shares"], p["amount"],
                           p["composite_score"], news_txt, p["reason"], p["risk"]))
-        lines.append("下单窗口：收盘集合竞价前（14:57 前）需完成委托")
         content = "\n".join(lines)
         notifier.send("A股尾盘隔夜推荐 " + today, content)
         log.info("隔夜推荐完成: %d只，保存 %s", len(picks), path)
