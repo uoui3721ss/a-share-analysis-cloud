@@ -1,0 +1,17 @@
+import os, sys, paramiko
+host = os.getenv("SSH_HOST"); user = os.getenv("SSH_USER", "root")
+pwd = os.getenv("SSH_PASS"); port = int(os.getenv("SSH_PORT", "22"))
+cmd = sys.stdin.read()
+c = paramiko.SSHClient()
+c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+c.connect(host, port=port, username=user, password=pwd, timeout=20)
+si, so, se = c.exec_command(cmd, timeout=int(os.getenv("SSH_TIMEOUT", "600")))
+out = so.read().decode("utf-8", "ignore")
+err = se.read().decode("utf-8", "ignore")
+code = so.channel.recv_exit_status()
+print(out)
+if err.strip():
+    print("--- STDERR ---")
+    print(err)
+print("--- EXIT:", code)
+c.close()

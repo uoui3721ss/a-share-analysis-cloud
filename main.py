@@ -4,6 +4,8 @@
   python main.py preselect            # 收盘后: 全市场扫描 -> Top30 -> LLM精选5只 -> 存结果+微信
   python main.py preselect --limit 20 # 测试用: 只扫 20 只
   python main.py entry                # 开盘后15分钟: 读5只 -> 择时 -> 2只入场参数 -> 微信
+  python main.py overnight-pick       # 14:50: 尾盘隔夜模拟推荐2只
+  python main.py overnight-review    # 10:00: 复盘前一交易日推荐
 """
 import os
 import sys
@@ -16,6 +18,7 @@ from core.screener import full_market_scan
 from core.news_macro import NewsFetcher
 from core.stock_decision import StockDecision
 from core.entry_planner import plan_entries
+from core.overnight import pick_overnight, review_overnight
 from monitor.notifier import Notifier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -43,7 +46,9 @@ def do_preselect(cfg, notifier, limit=None):
     top = res.head(top_n).to_dict("records")
     log.info("Top%d 选出，进入 LLM 精选", len(top))
 
-    macro_news = NewsFetcher(cfg).fetch()
+    news_fetcher = NewsFetcher(cfg)
+    macro_news = news_fetcher.fetch()
+    us_market = news_fetcher.us_market()
     news_map = {}
     for r in top:
         try:
@@ -59,9 +64,11 @@ def do_preselect(cfg, notifier, limit=None):
     os.makedirs(os.path.dirname(picks_path) or ".", exist_ok=True)
     with open(picks_path, "w", encoding="utf-8") as f:
         json.dump({"ts": time.time(), "top": top, "picks": result["picks"],
-                   "market_view": result["market_view"]}, f, ensure_ascii=False, indent=2)
+                   "market_view": result["market_view"], "us_market": us_market},
+                  f, ensure_ascii=False, indent=2)
 
     lines = ["【A股盘前 · LLM精选】", "大盘看法: " + (result["market_view"] or "-")]
+    lines.append(us_market.get("summary", "美股行情缺失，未纳入情绪判断"))
     for p in result["picks"]:
         lines.append("%s %s 信心%.0f%% — %s" % (p["code"], p["name"], p["confidence"] * 100, p["reason"]))
     lines.append("开盘后15分钟再给入场价和量")
@@ -90,6 +97,9 @@ def do_entry(cfg, notifier):
         notifier.send("A股开盘", "开盘15分钟内无符合入场条件的票")
         return
     lines = ["【A股开盘 · 入场参数】"]
+    us_market = saved.get("us_market") or {}
+    if us_market.get("summary"):
+        lines.append(us_market["summary"])
     for e in entries:
         lines.append("%s %s\n  入场价 %.2f | 买入 %d 股 (约 %.0f 元) | 15分钟 %+.2f%%"
                      % (e["code"], e["name"], e["entry"], e["shares"], e["amount"], e["pct15"]))
@@ -142,8 +152,12 @@ def main():
         do_watch(cfg, args)
     elif mode == "monitor":
         do_monitor(cfg, notifier)
+    elif mode == "overnight-pick":
+        pick_overnight(cfg, notifier)
+    elif mode == "overnight-review":
+        review_overnight(cfg, notifier)
     else:
-        print("用法: python main.py [preselect|entry|watch|monitor] [--limit N]")
+        print("用法: python main.py [preselect|entry|watch|monitor|overnight-pick|overnight-review] [--limit N]")
 
 
 if __name__ == "__main__":

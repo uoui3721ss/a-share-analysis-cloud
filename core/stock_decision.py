@@ -7,6 +7,7 @@ from openai import OpenAI
 log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """你是专业的 A 股选股分析助手。根据候选股票的技术指标、宏观新闻、个股新闻，精选最值得关注的股票（A股只能做多）。
+宏观判断必须明确考虑输入中的美国股市指数表现（道指、标普500、纳斯达克等）及美国财经新闻，结合其风险偏好/隔夜影响评估A股情绪；不得把美股单日涨跌机械等同于A股方向，也不得在行情缺失时臆测。
 
 只输出 JSON：
 {
@@ -37,9 +38,11 @@ class StockDecision:
         self.max_picks = int(config.get("llm_picks", 5))
 
     def pick(self, candidates: list, macro_news: list, stock_news_map: dict) -> dict:
+        us_market = next((n for n in (macro_news or []) if n.get("type") == "us_market"), None)
         payload = {
             "candidates": candidates,
-            "macro_news": [n.get("title") for n in (macro_news or [])],
+            "macro_news": [n.get("title") for n in (macro_news or []) if n.get("type") != "us_market"],
+            "us_market": us_market or {"available": False, "summary": "美股行情缺失，不得推测"},
             "stock_news": stock_news_map or {},
             "max_picks": self.max_picks,
         }

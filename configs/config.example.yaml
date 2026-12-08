@@ -7,6 +7,15 @@ max_position_pct: 0.2      # 单只最大仓位占比（30万*0.2=6万）
 kline_days: 250            # 分析用日线交易日数
 scan_delay: 0.3            # 扫描每只间隔(秒)，防限流
 
+overnight:
+  candidates: 30            # 从最近全市场技术扫描中取前N只，并结合当日行情/新闻
+  picks: 2
+  technical_weight: 0.7
+  news_weight: 0.3
+  max_intraday_gain_pct: 7  # 隔夜策略风险过滤，排除过热票
+  min_intraday_change_pct: -5
+  result_dir: logs/overnight_picks
+
 llm:
   base_url: "https://api.deepseek.com"
   model: "deepseek-v4-pro"
@@ -26,7 +35,7 @@ news:
 
 notify:
   channel: "serverchan"
-  serverchan_key: "SCT493088Tu9eckZ3vQnL386pF6j5vRAhO"
+  serverchan_key: ""
   pushplus_token: ""
   wecom_webhook: ""
 
