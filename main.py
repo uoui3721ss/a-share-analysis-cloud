@@ -19,6 +19,7 @@ from core.news_macro import NewsFetcher
 from core.stock_decision import StockDecision
 from core.entry_planner import plan_entries
 from core.overnight import pick_overnight, review_overnight
+from core.analysis import analyze_close, analyze_open, rebuild_stats
 from monitor.notifier import Notifier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -156,8 +157,14 @@ def main():
         pick_overnight(cfg, notifier)
     elif mode == "overnight-review":
         review_overnight(cfg, notifier)
+    elif mode == "analyze-close":
+        analyze_close(cfg, notifier)
+        rebuild_stats(cfg)
+    elif mode == "analyze-open":
+        analyze_open(cfg, notifier)
+        rebuild_stats(cfg)
     else:
-        print("用法: python main.py [preselect|entry|watch|monitor|overnight-pick|overnight-review] [--limit N]")
+        print("用法: python main.py [preselect|entry|watch|monitor|overnight-pick|overnight-review|analyze-close|analyze-open] [--limit N]")
 
 
 if __name__ == "__main__":

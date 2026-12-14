@@ -71,3 +71,16 @@ docker compose run --rm astock python main.py monitor     # 盘中监控
 - 本系统输出为分析参考，非投资建议，不荐股、不承诺收益
 - A股 T+1、涨跌停、政策影响大，实盘风险自负
 - 程序化/量化交易需遵守监管要求
+
+
+## 回归分析（每日复盘）
+
+- `python main.py analyze-close` —— 每个交易日 **16:00**（收盘后 1 小时）：汇总当日推荐（15:30 preselect 的 5 只 + 14:50 overnight 的 2 只），用当日收盘/涨跌幅打分，输出 `logs/analysis/close_<date>.json`
+- `python main.py analyze-open` —— 次日 **10:30**：取前一交易日推荐，用次日开盘价与 10:30 价格算收益，输出 `logs/analysis/open_<date>.json`
+- 每次运行后重建 `logs/analysis/stats.json`：胜率、平均/中位收益、Pearson r、Spearman IC、OLS(slope/intercept/R²)
+
+cron（工作日）：
+```
+0 16 * * 1-5  cd /opt/astock-ai && docker compose run --rm astock python main.py analyze-close
+30 10 * * 1-5 cd /opt/astock-ai && docker compose run --rm astock python main.py analyze-open
+```
