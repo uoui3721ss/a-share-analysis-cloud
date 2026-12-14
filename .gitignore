@@ -1,0 +1,11 @@
+# 运行数据与本地配置（不提交）
+logs/
+data/
+configs/config.yaml
+__pycache__/
+*.pyc
+.venv/
+deploy-backup/
+.idea/
+.vscode/
+scripts/*.log
