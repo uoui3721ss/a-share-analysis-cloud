@@ -34,11 +34,18 @@ news:
     - "https://feeds.content.dowjones.io/public/rss/mw_topstories"
 
 notify:
-  channel: "serverchan"
+  channel: "email"            # email | serverchan | pushplus | wecom | none
+  mail_to: "316945875@qq.com" # 收件人，多个用逗号分隔
+  mail_from: "316945875@qq.com"
+  smtp_host: "smtp.qq.com"
+  smtp_port: 465
+  smtp_ssl: true
+  smtp_user: "316945875@qq.com"
+  smtp_password: ""           # QQ 邮箱授权码（也可用环境变量 ASTOCK_SMTP_PASSWORD）
+  # 旧渠道（保留，默认不启用）
   serverchan_key: ""
   pushplus_token: ""
   wecom_webhook: ""
-
 watchlist_file: "data/watchlist.json"
 
 monitor:
