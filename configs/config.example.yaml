@@ -52,6 +52,7 @@ monitor:
   pct_jump: 2.0      # 单轮涨跌幅突变阈值(%)
   vol_jump: 2.0      # 单轮成交额突增倍数
   limit_pct: 9.8     # 涨跌停判定
+  cooldown_min: 30   # 同一只票同一类异动的冷却时间(分钟)
 
 logging:
   dir: "logs"

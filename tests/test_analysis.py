@@ -42,8 +42,9 @@ class TestCollect(unittest.TestCase):
                 {"代码": "sh600000", "名称": "浦发银行", "price": 10.0, "score": 55, "涨跌幅": 1.2}],
                 "picks": [{"code": "600000", "name": "浦发银行", "confidence": 0.7, "reason": "test"}]},
                 f, ensure_ascii=False)
-        with open(os.path.join(od, "2026-12-15.json"), "w", encoding="utf-8") as f:
-            json.dump({"date": "2026-12-15", "picks": [
+        today = time.strftime("%Y-%m-%d")
+        with open(os.path.join(od, today + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"date": today, "picks": [
                 {"code": "600001", "name": "邯郸钢铁", "price_1450": 3.1, "technical_score": 60,
                  "intraday_change_pct": -1.0, "reason": "x"}]}, f, ensure_ascii=False)
         cfg = {"logging": {"analysis_dir": tmp, "picks_file": picks_file},
