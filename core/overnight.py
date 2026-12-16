@@ -201,13 +201,13 @@ def pick_overnight(cfg, notifier, data=None, today=None):
                          (i, p["code"], p["name"], p["price_1450"], p["shares"], p["amount"],
                           p["composite_score"], news_txt, p["reason"], p["risk"]))
         content = "\n".join(lines)
-        notifier.send("A股尾盘隔夜推荐 " + today, content)
+        notifier.send("尾盘推荐股2", content)
         log.info("隔夜推荐完成: %d只，保存 %s", len(picks), path)
         return record
     except Exception as exc:
         msg = "尾盘隔夜推荐未生成：%s" % str(exc)[:300]
         log.exception(msg)
-        notifier.send("A股尾盘推荐失败", msg)
+        notifier.send("尾盘推荐股2", msg)
         return None
 
 
@@ -278,7 +278,7 @@ def review_overnight(cfg, notifier, data=None, today=None, force=False):
     valid = [x for x in evaluated if "return_pct" in x]
     if not valid:
         msg = "尾盘隔夜复盘暂缺次日开盘分钟数据；未标记完成，可稍后重试。"
-        notifier.send("A股隔夜复盘暂缺行情", msg)
+        notifier.send("前日尾盘推荐股2复盘", msg)
         return None
     avg = sum(x["return_pct"] for x in valid) / len(valid)
     wins = sum(1 for x in valid if x["return_pct"] > 0)
@@ -300,6 +300,24 @@ def review_overnight(cfg, notifier, data=None, today=None, force=False):
     lines.append("平均毛收益 %+.2f%%；胜率 %.0f%%（%d/%d）；结论：%s" %
                  (avg, report["win_rate_pct"], wins, len(valid), report["conclusion"]))
     lines.append("说明：这是按14:50快照价买入、次日开盘价退出的纸面测算，未计佣金、印花税、滑点及实际成交差异。")
-    notifier.send("A股隔夜推荐复盘 " + trade_date, "\n".join(lines))
+    # 复盘结果写入推荐台账 + 刷新累计统计（失败不影响邮件）
+    try:
+        from core import analysis
+        pick_meta = {_pure_code(p.get("code", "")): p for p in record.get("picks", [])}
+        rows = []
+        for x in valid:
+            meta = pick_meta.get(_pure_code(x.get("code", "")), {})
+            rows.append({
+                "date": trade_date, "source": "overnight", "kind": "open_sell",
+                "code": _pure_code(x.get("code", "")), "name": x.get("name", ""),
+                "price_ref": x.get("entry_1450"), "return_pct": x.get("return_pct"),
+                "tech_score": _numeric(meta.get("technical_score")),
+                "confidence": None,
+                "reviewed_at": datetime.now().astimezone().isoformat(),
+            })
+        analysis.record_reviews(cfg, rows)
+    except Exception as exc:
+        log.warning("写推荐台账失败: %s", str(exc)[:200])
+    notifier.send("前日尾盘推荐股2复盘", "\n".join(lines))
     log.info("隔夜复盘完成，保存 %s", review_path)
     return report

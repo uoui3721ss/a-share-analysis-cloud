@@ -45,8 +45,9 @@ class OvernightTests(unittest.TestCase):
                     {"code": "600000", "name": "浦发银行", "price_1450": 10.0}
                 ]}, f)
             notifier = DummyNotifier()
-            result = review_overnight({"overnight": {"result_dir": folder}}, notifier,
-                                     data=DummyData(), today="2026-12-09")
+            result = review_overnight({"overnight": {"result_dir": folder},
+                                       "logging": {"analysis_dir": os.path.join(folder, "analysis")}},
+                                      notifier, data=DummyData(), today="2026-12-09")
             self.assertAlmostEqual(result["gross_average_return_pct"], 1.0, places=4)
             self.assertEqual(result["win_rate_pct"], 100.0)
             self.assertTrue(os.path.exists(os.path.join(folder, "2026-12-08_review.json")))

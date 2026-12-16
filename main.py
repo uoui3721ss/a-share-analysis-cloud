@@ -1,11 +1,13 @@
 """A股 AI 选股系统 —— 入口。
 
-两个模式:
-  python main.py preselect            # 收盘后: 全市场扫描 -> Top30 -> LLM精选5只 -> 存结果+微信
+每日时间线（周一至周五，北京时间）:
+  python main.py preselect            # 08:10: 全市场扫描 -> Top30 -> LLM精选5只（只存盘，不推送）
+  python main.py push-picks           # 09:30: 推送「盘前精选股5」
+  python main.py entry                # 09:45: 分析5只的量/价/形态 -> 选出2只 -> 「入场推荐股2」
+  python main.py overnight-review     # 10:00: 复盘前日尾盘推荐2只 -> 「前日尾盘推荐股2复盘」
+  python main.py overnight-pick       # 14:50: 尾盘推荐2只 -> 「尾盘推荐股2」
+  python main.py review-picks         # 15:05: 当日推荐5只复盘 -> 「当日推荐股5复盘」
   python main.py preselect --limit 20 # 测试用: 只扫 20 只
-  python main.py entry                # 开盘后15分钟: 读5只 -> 择时 -> 2只入场参数 -> 微信
-  python main.py overnight-pick       # 14:50: 尾盘隔夜模拟推荐2只
-  python main.py overnight-review    # 10:00: 复盘前一交易日推荐
 """
 import os
 import sys
@@ -19,7 +21,7 @@ from core.news_macro import NewsFetcher
 from core.stock_decision import StockDecision
 from core.entry_planner import plan_entries
 from core.overnight import pick_overnight, review_overnight
-from core.analysis import analyze_close, analyze_open, rebuild_stats
+from core.picks_review import review_picks
 from monitor.notifier import Notifier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -42,7 +44,7 @@ def do_preselect(cfg, notifier, limit=None):
     res, failed = full_market_scan(data, delay=float(cfg.get("scan_delay", 0.3)),
                                    limit=limit, save_path=scan_path)
     if len(res) == 0:
-        notifier.send("A股盘前", "全市场扫描无结果")
+        log.error("全市场扫描无结果，未生成精选")
         return
     top = res.head(top_n).to_dict("records")
     log.info("Top%d 选出，进入 LLM 精选", len(top))
@@ -68,26 +70,64 @@ def do_preselect(cfg, notifier, limit=None):
                    "market_view": result["market_view"], "us_market": us_market},
                   f, ensure_ascii=False, indent=2)
 
-    lines = ["【A股盘前 · LLM精选】", "大盘看法: " + (result["market_view"] or "-")]
-    lines.append(us_market.get("summary", "美股行情缺失，未纳入情绪判断"))
-    for p in result["picks"]:
-        lines.append("%s %s 信心%.0f%% — %s" % (p["code"], p["name"], p["confidence"] * 100, p["reason"]))
-    lines.append("开盘后15分钟再给入场价和量")
-    notifier.send("A股盘前精选", "\n".join(lines))
-    log.info("盘前完成: Top%d -> 精选 %d 只", len(top), len(result["picks"]))
+    log.info("盘前完成: Top%d -> 精选 %d 只（不推送，09:30 由 push-picks 推送）", len(top), len(result["picks"]))
+
+
+def _pure6(code):
+    s = str(code)
+    return s[-6:] if s and s[-1].isdigit() else s
+
+
+def do_push_picks(cfg, notifier):
+    """09:30 推送「盘前精选股5」（读 08:10 preselect 存下的 picks.json）。"""
+    picks_path = (cfg.get("logging", {}) or {}).get("picks_file", "logs/picks.json")
+    today = time.strftime("%Y-%m-%d")
+    title = "盘前精选股5"
+    saved = None
+    if os.path.exists(picks_path):
+        try:
+            with open(picks_path, encoding="utf-8") as f:
+                saved = json.load(f)
+        except Exception as e:
+            log.warning("读取 picks.json 失败: %s", e)
+    if not saved:
+        notifier.send(title, "【盘前精选股5】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败）" % today)
+        return
+    ts_date = time.strftime("%Y-%m-%d", time.localtime(saved.get("ts", 0)))
+    lines = ["【盘前精选股5】%s" % today, "大盘看法：%s" % (saved.get("market_view") or "-")]
+    us = saved.get("us_market") or {}
+    if us.get("summary"):
+        lines.append(us["summary"])
+    picks = saved.get("picks") or []
+    if ts_date != today or not picks:
+        lines.append("今日没有盘前精选结果（08:10 扫描未完成或失败）")
+        notifier.send(title, "\n".join(lines))
+        return
+    top_by = {_pure6(x.get("代码", "")): x for x in (saved.get("top") or [])}
+    for p in picks:
+        code = _pure6(p.get("code", ""))
+        price = (top_by.get(code) or {}).get("price")
+        price_txt = ("%.2f" % price) if price else "-"
+        lines.append("%s %s: 入选价 %s｜信心 %.0f%%｜%s" % (
+            code, p.get("name", ""), price_txt, float(p.get("confidence") or 0) * 100, p.get("reason", "")))
+    lines.append("09:45 将分析量价形态，从这 5 只中选出表现最好的 2 只（入场推荐股2）")
+    notifier.send(title, "\n".join(lines))
+    log.info("盘前精选推送完成: %d 只", len(picks))
 
 
 def do_entry(cfg, notifier):
     data = AStockData()
     picks_path = (cfg.get("logging", {}) or {}).get("picks_file", "logs/picks.json")
+    today = time.strftime("%Y-%m-%d")
     if not os.path.exists(picks_path):
-        notifier.send("A股开盘", "没有盘前精选结果，请先跑 preselect")
+        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败），本次无入场推荐" % today)
         return
     with open(picks_path, encoding="utf-8") as f:
         saved = json.load(f)
     picks = saved.get("picks", [])
-    if not picks:
-        notifier.send("A股开盘", "盘前无精选")
+    ts_date = time.strftime("%Y-%m-%d", time.localtime(saved.get("ts", 0)))
+    if not picks or ts_date != today:
+        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败），本次无入场推荐" % today)
         return
     entries = plan_entries(picks, data, cfg)
     entry_path = (cfg.get("logging", {}) or {}).get("entry_file", "logs/entry.json")
@@ -95,16 +135,18 @@ def do_entry(cfg, notifier):
     with open(entry_path, "w", encoding="utf-8") as f:
         json.dump({"ts": time.time(), "picks": picks, "entries": entries}, f, ensure_ascii=False, indent=2)
     if not entries:
-        notifier.send("A股开盘", "开盘15分钟内无符合入场条件的票")
+        notifier.send("入场推荐股2", "【入场推荐股2】%s\n9:30-9:45 行情不足或没有可评估的股票，本次无入场推荐" % time.strftime("%Y-%m-%d"))
         return
-    lines = ["【A股开盘 · 入场参数】"]
+    lines = ["【入场推荐股2】%s（09:45 量价形态择优）" % time.strftime("%Y-%m-%d")]
     us_market = saved.get("us_market") or {}
     if us_market.get("summary"):
         lines.append(us_market["summary"])
     for e in entries:
-        lines.append("%s %s\n  入场价 %.2f | 买入 %d 股 (约 %.0f 元) | 15分钟 %+.2f%%"
-                     % (e["code"], e["name"], e["entry"], e["shares"], e["amount"], e["pct15"]))
-    notifier.send("A股开盘入场", "\n".join(lines))
+        lines.append("%s %s: 入场价 %.2f 元｜%d 股（约 %.0f 元）｜15分钟 %+.2f%%"
+                     % (_pure6(e["code"]), e["name"], e["entry"], e["shares"], e["amount"], e["pct15"]))
+        if e.get("reason"):
+            lines.append("  理由：%s" % e["reason"])
+    notifier.send("入场推荐股2", "\n".join(lines))
     log.info("开盘择时完成: %d 只入场", len(entries))
 
 
@@ -151,20 +193,16 @@ def main():
         do_entry(cfg, notifier)
     elif mode == "watch":
         do_watch(cfg, args)
-    elif mode == "monitor":
-        do_monitor(cfg, notifier)
+    elif mode == "push-picks":
+        do_push_picks(cfg, notifier)
+    elif mode == "review-picks":
+        review_picks(cfg, notifier)
     elif mode == "overnight-pick":
         pick_overnight(cfg, notifier)
     elif mode == "overnight-review":
         review_overnight(cfg, notifier)
-    elif mode == "analyze-close":
-        analyze_close(cfg, notifier)
-        rebuild_stats(cfg)
-    elif mode == "analyze-open":
-        analyze_open(cfg, notifier)
-        rebuild_stats(cfg)
     else:
-        print("用法: python main.py [preselect|entry|watch|monitor|overnight-pick|overnight-review|analyze-close|analyze-open] [--limit N]")
+        print("用法: python main.py [preselect|push-picks|entry|watch|overnight-pick|overnight-review|review-picks] [--limit N]")
 
 
 if __name__ == "__main__":

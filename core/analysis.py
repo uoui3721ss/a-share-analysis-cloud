@@ -341,36 +341,49 @@ def analyze_open(cfg, notifier, today=None, data=None):
 
 
 # ---------- 汇总统计（回归） ----------
-def rebuild_stats(cfg):
-    """从所有 close_*.json / open_*.json 汇总：胜率、IC、回归"""
+def upsert_records(cfg, rows):
+    """按 (date, source, code) 幂等写入 recommendations.jsonl（已存在则覆盖）。"""
     d = _dir(cfg)
-    samples = []
-    for p in sorted(glob.glob(os.path.join(d, "close_*.json"))):
-        try:
-            rep = json.load(open(p, encoding="utf-8"))
-            for x in rep.get("results", []):
-                if x.get("ret_vs_ref_pct") is not None:
-                    samples.append({"date": rep.get("date"), "kind": "close", "code": x["code"],
-                                    "score": x.get("tech_score"), "ret": x["ret_vs_ref_pct"]})
-        except Exception:
-            continue
-    for p in sorted(glob.glob(os.path.join(d, "open_*.json"))):
-        try:
-            rep = json.load(open(p, encoding="utf-8"))
-            for x in rep.get("results", []):
-                if x.get("ret_1030_pct") is not None:
-                    samples.append({"date": rep.get("date"), "kind": "open", "code": x["code"],
-                                    "score": x.get("tech_score"), "ret": x["ret_1030_pct"]})
-        except Exception:
-            continue
-    by_kind = {}
-    for kind in ("close", "open"):
-        sub = [s for s in samples if s["kind"] == kind]
-        by_kind[kind] = summarize([{"score": s["score"], "ret": s["ret"]} for s in sub])
-        by_kind[kind]["n"] = len(sub)
-    out = {"generated_at": pd.Timestamp.now().isoformat(), "by_kind": by_kind,
-           "all": summarize([{"score": s["score"], "ret": s["ret"]} for s in samples])}
+    path = os.path.join(d, "recommendations.jsonl")
+    existing = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                existing[(r.get("date"), r.get("source"), r.get("code"))] = r
+    for r in rows or []:
+        key = (r.get("date"), r.get("source"), r.get("code"))
+        if key[0] and key[1] and key[2]:
+            existing[key] = r
+    with open(path, "w", encoding="utf-8") as f:
+        for r in existing.values():
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    log.info("recommendations 更新 %d 条（累计 %d）", len(rows or []), len(existing))
+    return len(existing)
+
+
+def rebuild_stats(cfg):
+    """从 recommendations.jsonl 汇总：胜率 / 平均 / 中位 / IC / 回归（由 3、5 复盘写入后调用）"""
+    d = _dir(cfg)
+    rows = [r for r in _load_recs(cfg) if r.get("return_pct") is not None]
+    by_source = {}
+    for src in ("preselect", "overnight"):
+        sub = [r for r in rows if r.get("source") == src]
+        s = summarize([{"score": r.get("tech_score"), "ret": r.get("return_pct")} for r in sub])
+        s["n"] = len(sub)
+        by_source[src] = s
+    out = {"generated_at": pd.Timestamp.now().isoformat(), "by_source": by_source,
+           "all": summarize([{"score": r.get("tech_score"), "ret": r.get("return_pct")} for r in rows])}
     with open(os.path.join(d, "stats.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     log.info("stats 已更新: %s", out.get("all"))
     return out
+
+
+def record_reviews(cfg, rows):
+    """写推荐记录并刷新 stats.json（复盘中调用）。"""
+    upsert_records(cfg, rows)
+    return rebuild_stats(cfg)
