@@ -1,5 +1,7 @@
 """A股数据层（akshare）：全市场快照、历史K线(多源容错)、个股新闻。"""
 import logging
+import time
+
 import pandas as pd
 import akshare as ak
 
@@ -41,9 +43,35 @@ class AStockData:
     def spot(self, refresh=False) -> pd.DataFrame:
         if self._spot is None or refresh:
             log.info("拉取全市场快照(新浪)...")
-            self._spot = ak.stock_zh_a_spot_sina()
+            self._spot = self._fetch_spot()
             log.info("全市场 %d 只", len(self._spot))
         return self._spot
+
+    # 新浪快照失败时的重试次数上限；仍失败则切东方财富快照兜底（两者列名兼容：
+    # 代码 / 名称 / 最新价 / 涨跌幅 / 成交额，下游 _normalize_spot 无需改动）。
+    SPOT_RETRIES = 3
+
+    def _fetch_spot(self) -> pd.DataFrame:
+        last_err = None
+        for attempt in range(1, self.SPOT_RETRIES + 1):
+            try:
+                return ak.stock_zh_a_spot_sina()
+            except Exception as e:
+                last_err = e
+                log.warning("新浪全市场快照失败(第%d/%d次): %s",
+                            attempt, self.SPOT_RETRIES, str(e)[:120])
+                if attempt < self.SPOT_RETRIES:
+                    time.sleep(2 * attempt)
+        log.warning("新浪快照不可用，切换东方财富快照兜底: %s", str(last_err)[:120])
+        for attempt in range(1, 3):
+            try:
+                return ak.stock_zh_a_spot_em()
+            except Exception as e:
+                last_err = e
+                log.warning("东方财富全市场快照失败(第%d/2次): %s", attempt, str(e)[:120])
+                if attempt < 2:
+                    time.sleep(2)
+        raise RuntimeError("全市场快照获取失败（新浪与东方财富均不可用）: %s" % str(last_err)[:120])
 
     def _norm(self, df):
         if df is None or len(df) == 0:
