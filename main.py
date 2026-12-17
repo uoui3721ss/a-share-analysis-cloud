@@ -6,7 +6,7 @@
   python main.py entry                # 09:45: 分析5只的量/价/形态 -> 选出2只 -> 「入场推荐股2」
   python main.py overnight-review     # 10:00: 复盘前日尾盘推荐2只 -> 「前日尾盘推荐股2复盘」
   python main.py overnight-pick       # 14:50: 尾盘推荐2只 -> 「尾盘推荐股2」
-  python main.py review-picks         # 15:05: 当日推荐5只复盘 -> 「当日推荐股5复盘」
+  python main.py review-picks         # 15:05: 总推荐股复盘（当日推荐股 + 往日继续持有）-> 「总推荐股复盘」
   python main.py preselect --limit 20 # 测试用: 只扫 20 只
 """
 import os

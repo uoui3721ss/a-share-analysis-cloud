@@ -56,6 +56,14 @@ python main.py entry            # 次日开盘后15分钟跑
 - 结果保存在 `logs/overnight_picks/YYYY-MM-DD.json` 和对应的 `_review.json`。
 - 只做纸面评估，不会自动下单；收益未扣佣金、印花税和滑点。美股数据不可用时会明确标记，不会伪造为中性信号。
 
+## 总推荐股复盘（15:05，review-picks）
+- 邮件标题「总推荐股复盘」，正文分两块：
+  - **当日推荐股（当日日期）**：当日 09:30 推送的 5 只，按「昨收 → 收盘」算涨跌；
+  - **往日推荐股**：此前复盘建议「继续持有」的股票，每条标明**最初推荐日期**与累计涨跌。
+- 每只给出建议：**继续持有 / 平仓**（优先 LLM 判断；不可用时规则兜底：相对参考价跌幅 ≥ 5% → 平仓，否则继续持有）。
+- 建议「继续持有」的股票会写入 `logs/analysis/holdings.json`，下一次复盘自动出现在「往日推荐股」；给出「平仓」后移出。
+- 当日 5 只的收益与建议仍写入 `logs/analysis/recommendations.jsonl` + `stats.json`。
+
 ## 容器化部署 (Docker)
 ```bash
 docker compose build
