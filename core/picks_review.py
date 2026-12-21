@@ -107,7 +107,7 @@ def _llm_advice(cfg, items, day):
         client = OpenAI(api_key=key, base_url=llm.get("base_url", "https://api.deepseek.com"),
                         timeout=int(llm.get("timeout_sec", 90)))
         payload = {"as_of": day + " 收盘", "items": [
-            {k: it.get(k) for k in ("code", "name", "date", "price_ref", "close",
+            {k: it.get(k) for k in ("code", "name", "date", "rec_date", "hold_days", "price_ref", "close",
                                      "return_pct", "tech_score", "confidence", "reason")}
             for it in items]}
         resp = client.chat.completions.create(
@@ -134,6 +134,20 @@ def _advice_text(advice):
     return "继续持有" if advice == "hold" else "平仓"
 
 
+def _hold_days(first_date, day):
+    """已持仓天数 = 复盘日 - 最初推荐日（自然日）；日期无法解析时返回 None。"""
+    try:
+        d0 = datetime.strptime(str(first_date or "")[:10], "%Y-%m-%d").date()
+        d1 = datetime.strptime(str(day or "")[:10], "%Y-%m-%d").date()
+        return max(0, (d1 - d0).days)
+    except Exception:
+        return None
+
+
+def _days_text(hd):
+    return ("已持仓 %d 天" % hd) if hd is not None else "已持仓天数未知"
+
+
 def review_picks(cfg, notifier, today=None, data=None):
     day = today or date.today().isoformat()
     pj = _load_picks(cfg)
@@ -155,6 +169,7 @@ def review_picks(cfg, notifier, today=None, data=None):
             ret = ((price / ref - 1.0) * 100.0) if (price and ref) else None
             today_items.append({
                 "kind": "today", "date": day,
+                "rec_date": day, "hold_days": 0,
                 "code": code, "name": name, "price_ref": ref,
                 "close": price, "close_chg_pct": chg,
                 "return_pct": None if ret is None else round(ret, 4),
@@ -174,8 +189,10 @@ def review_picks(cfg, notifier, today=None, data=None):
         first_ref = analysis._num(h.get("first_ref"))
         price, chg = spots.get(code, (None, None))
         ret = ((price / first_ref - 1.0) * 100.0) if (price and first_ref) else None
+        hd = _hold_days(h.get("first_date"), day)
         hold_items.append({
             "kind": "holding", "date": str(h.get("first_date", "")),
+            "rec_date": str(h.get("first_date", "")), "hold_days": hd,
             "code": code, "name": h.get("name", ""), "price_ref": first_ref,
             "close": price, "close_chg_pct": chg,
             "return_pct": None if ret is None else round(ret, 4),
@@ -200,11 +217,13 @@ def review_picks(cfg, notifier, today=None, data=None):
     if today_items:
         for i, x in enumerate(today_items, 1):
             if x["return_pct"] is None:
-                lines.append("%d. %s %s: 行情缺失｜建议：%s" % (
-                    i, x["code"], x["name"], _advice_text(x["advice"])))
+                lines.append("%d. %s %s（推荐日期 %s，%s）: 行情缺失｜建议：%s" % (
+                    i, x["code"], x["name"], x.get("rec_date") or x.get("date") or day,
+                    _days_text(x.get("hold_days")), _advice_text(x["advice"])))
             else:
-                lines.append("%d. %s %s: 昨收 %.2f → 收盘 %.2f（%+.2f%%），技术分 %.0f｜建议：%s" % (
-                    i, x["code"], x["name"], x["price_ref"], x["close"],
+                lines.append("%d. %s %s（推荐日期 %s，%s）: 昨收 %.2f → 收盘 %.2f（%+.2f%%），技术分 %.0f｜建议：%s" % (
+                    i, x["code"], x["name"], x.get("rec_date") or x.get("date") or day,
+                    _days_text(x.get("hold_days")), x["price_ref"], x["close"],
                     x["return_pct"], x["tech_score"], _advice_text(x["advice"])))
             if x.get("advice_reason"):
                 lines.append("   理由：%s" % x["advice_reason"])
@@ -222,11 +241,13 @@ def review_picks(cfg, notifier, today=None, data=None):
     if hold_items:
         for i, x in enumerate(hold_items, 1):
             if x["return_pct"] is None:
-                lines.append("%d. %s %s（推荐日 %s）: 行情缺失｜建议：%s" % (
-                    i, x["code"], x["name"], x["date"], _advice_text(x["advice"])))
+                lines.append("%d. %s %s（推荐日期 %s，%s）: 行情缺失｜建议：%s" % (
+                    i, x["code"], x["name"], x.get("rec_date") or x.get("date") or "",
+                    _days_text(x.get("hold_days")), _advice_text(x["advice"])))
             else:
-                lines.append("%d. %s %s（推荐日 %s）: 参考 %.2f → 收盘 %.2f（累计 %+.2f%%）｜建议：%s" % (
-                    i, x["code"], x["name"], x["date"], x["price_ref"], x["close"],
+                lines.append("%d. %s %s（推荐日期 %s，%s）: 参考 %.2f → 收盘 %.2f（累计 %+.2f%%）｜建议：%s" % (
+                    i, x["code"], x["name"], x.get("rec_date") or x.get("date") or "",
+                    _days_text(x.get("hold_days")), x["price_ref"], x["close"],
                     x["return_pct"], _advice_text(x["advice"])))
             if x.get("advice_reason"):
                 lines.append("   理由：%s" % x["advice_reason"])

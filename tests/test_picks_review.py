@@ -104,9 +104,10 @@ class PicksReviewTests(unittest.TestCase):
             r2 = review_picks(cfg, n, today="2026-12-17", data=Spot2())
             body2 = n.sent[-1][1]
             self.assertIn("■ 当日推荐股（2026-12-17）", body2)
+            self.assertIn("600003 股票3（推荐日期 2026-12-17，已持仓 0 天）", body2)
             self.assertIn("■ 往日推荐股", body2)
-            self.assertIn("600001 股票1（推荐日 2026-12-16）", body2)
-            self.assertIn("600002 股票2（推荐日 2026-12-16）", body2)
+            self.assertIn("600001 股票1（推荐日期 2026-12-16，已持仓 1 天）", body2)
+            self.assertIn("600002 股票2（推荐日期 2026-12-16，已持仓 1 天）", body2)
             self.assertIn("累计 -6.00%", body2)
             # 600002 在往日推荐股段给出平仓
             sec = body2.split("■ 往日推荐股")[1]
