@@ -58,4 +58,5 @@ logging:
   dir: "logs"
   scan_result: "logs/scan_result.json"
   picks_file: "logs/picks.json"
+  preselect_status_file: "logs/preselect_status.json"  # 盘前扫描 running/ok/error 状态，09:30 防止复用旧 picks
   entry_file: "logs/entry.json"

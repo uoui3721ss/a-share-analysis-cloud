@@ -37,21 +37,68 @@ def _news_titles(df):
     return df.iloc[:, -1].astype(str).tolist()
 
 
+def _preselect_status_path(cfg):
+    return (cfg.get("logging", {}) or {}).get("preselect_status_file", "logs/preselect_status.json")
+
+
+def _write_preselect_status(cfg, status, *, reason=None, picked=None, scan_failed=None):
+    path = _preselect_status_path(cfg)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    payload = {
+        "date": time.strftime("%Y-%m-%d"),
+        "ts": time.time(),
+        "status": status,
+        "reason": reason,
+        "picked": picked,
+        "scan_failed": scan_failed,
+    }
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _today_preselect_error(cfg):
+    path = _preselect_status_path(cfg)
+    try:
+        with open(path, encoding="utf-8") as f:
+            status = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if status.get("date") == time.strftime("%Y-%m-%d") and status.get("status") == "error":
+        return str(status.get("reason") or "盘前扫描失败")
+    return None
+
+
 def do_preselect(cfg, notifier, limit=None):
+    _write_preselect_status(cfg, "running")
     data = AStockData()
     scan_path = (cfg.get("logging", {}) or {}).get("scan_result", "logs/scan_result.json")
     top_n = int(cfg.get("top_candidates", 30))
-    res, failed = full_market_scan(data, delay=float(cfg.get("scan_delay", 0.3)),
-                                   limit=limit, save_path=scan_path)
+    try:
+        res, failed = full_market_scan(data, delay=float(cfg.get("scan_delay", 0.3)),
+                                       limit=limit, save_path=scan_path)
+    except Exception as exc:
+        reason = "全市场扫描异常: %s" % str(exc).strip()[:240]
+        _write_preselect_status(cfg, "error", reason=reason)
+        log.exception("盘前全市场扫描失败")
+        return
     if len(res) == 0:
         log.error("全市场扫描无结果，未生成精选")
+        _write_preselect_status(cfg, "error", reason="全市场扫描无结果", picked=0, scan_failed=failed)
         return
     top = res.head(top_n).to_dict("records")
     log.info("Top%d 选出，进入 LLM 精选", len(top))
 
-    news_fetcher = NewsFetcher(cfg)
-    macro_news = news_fetcher.fetch()
-    us_market = news_fetcher.us_market()
+    try:
+        news_fetcher = NewsFetcher(cfg)
+        macro_news = news_fetcher.fetch()
+        us_market = news_fetcher.us_market()
+    except Exception as exc:
+        reason = "新闻/宏观数据异常: %s" % str(exc).strip()[:240]
+        _write_preselect_status(cfg, "error", reason=reason, picked=0, scan_failed=failed)
+        log.exception("盘前新闻数据获取失败")
+        return
     news_map = {}
     for r in top:
         try:
@@ -61,7 +108,22 @@ def do_preselect(cfg, notifier, limit=None):
         time.sleep(0.2)
 
     dec = StockDecision(cfg)
-    result = dec.pick(top, macro_news, news_map)
+    try:
+        result = dec.pick(top, macro_news, news_map)
+    except Exception as exc:
+        detail = str(exc).strip() or exc.__class__.__name__
+        if "402" in detail or "Insufficient Balance" in detail.lower():
+            reason = "LLM 额度/余额不足（HTTP 402）"
+        else:
+            reason = "LLM 精选失败: %s" % detail[:240]
+        _write_preselect_status(cfg, "error", reason=reason, picked=0, scan_failed=failed)
+        log.exception("盘前 LLM 精选失败: %s", reason)
+        try:
+            notifier.send("盘前扫描失败", "【盘前扫描失败】%s\n全市场打分已完成，但今日未生成新的 picks.json。09:30/09:45 将不会发送旧日推荐。" % (
+                time.strftime("%Y-%m-%d"),))
+        except Exception:
+            log.exception("发送盘前扫描失败通知失败")
+        return
 
     picks_path = (cfg.get("logging", {}) or {}).get("picks_file", "logs/picks.json")
     os.makedirs(os.path.dirname(picks_path) or ".", exist_ok=True)
@@ -69,6 +131,8 @@ def do_preselect(cfg, notifier, limit=None):
         json.dump({"ts": time.time(), "top": top, "picks": result["picks"],
                    "market_view": result["market_view"], "us_market": us_market},
                   f, ensure_ascii=False, indent=2)
+
+    _write_preselect_status(cfg, "ok", picked=len(result["picks"]), scan_failed=failed)
 
     log.info("盘前完成: Top%d -> 精选 %d 只（不推送，09:30 由 push-picks 推送）", len(top), len(result["picks"]))
 
@@ -90,8 +154,9 @@ def do_push_picks(cfg, notifier):
                 saved = json.load(f)
         except Exception as e:
             log.warning("读取 picks.json 失败: %s", e)
+    failure = _today_preselect_error(cfg)
     if not saved:
-        notifier.send(title, "【盘前精选股5】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败）" % today)
+        notifier.send(title, "【盘前精选股5】%s\n今日没有盘前精选结果（%s）" % (today, failure or "08:10 扫描未完成或失败"))
         return
     ts_date = time.strftime("%Y-%m-%d", time.localtime(saved.get("ts", 0)))
     lines = ["【盘前精选股5】%s" % today, "大盘看法：%s" % (saved.get("market_view") or "-")]
@@ -100,7 +165,7 @@ def do_push_picks(cfg, notifier):
         lines.append(us["summary"])
     picks = saved.get("picks") or []
     if ts_date != today or not picks:
-        lines.append("今日没有盘前精选结果（08:10 扫描未完成或失败）")
+        lines.append("今日没有盘前精选结果（%s）" % (failure or "08:10 扫描未完成或失败"))
         notifier.send(title, "\n".join(lines))
         return
     top_by = {_pure6(x.get("代码", "")): x for x in (saved.get("top") or [])}
@@ -120,14 +185,16 @@ def do_entry(cfg, notifier):
     picks_path = (cfg.get("logging", {}) or {}).get("picks_file", "logs/picks.json")
     today = time.strftime("%Y-%m-%d")
     if not os.path.exists(picks_path):
-        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败），本次无入场推荐" % today)
+        failure = _today_preselect_error(cfg) or "08:10 扫描未完成或失败"
+        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（%s），本次无入场推荐" % (today, failure))
         return
     with open(picks_path, encoding="utf-8") as f:
         saved = json.load(f)
     picks = saved.get("picks", [])
     ts_date = time.strftime("%Y-%m-%d", time.localtime(saved.get("ts", 0)))
     if not picks or ts_date != today:
-        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（08:10 扫描未完成或失败），本次无入场推荐" % today)
+        failure = _today_preselect_error(cfg) or "08:10 扫描未完成或失败"
+        notifier.send("入场推荐股2", "【入场推荐股2】%s\n今日没有盘前精选结果（%s），本次无入场推荐" % (today, failure))
         return
     entries = plan_entries(picks, data, cfg)
     entry_path = (cfg.get("logging", {}) or {}).get("entry_file", "logs/entry.json")
